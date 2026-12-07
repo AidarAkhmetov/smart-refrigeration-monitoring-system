@@ -4,6 +4,15 @@ Short notes on what I did and what I learned, newest at the top. The full detail
 
 ---
 
+## December 7, 2026
+
+- Wired the probe properly: red to 3V3, black to GND, yellow to GPIO26, and the 4.7 kOhm resistor between data and 3V3. The resistor bands are yellow-violet-black-brown-brown, which is 4.7 kOhm.
+- Only one hole is free next to each pin, so I used the "+" rail for 3V3 and a jumper from GPIO26 to a free row above the board. I only had two jumpers, so the black wire went straight next to GND and its jumper was used for GPIO26.
+- Found out the long power rails on my breadboard are cut in the middle. Two wires in the "+" rail only connect if they are in the same half.
+- Result: the probe reads about 17.4 °C in my room with no failed reads, and also in hot water. Before, about half of the reads in hot water failed.
+
+---
+
 ## November 26, 2026
 
 - The probe and the 4.7 kOhm resistors arrived. The probe's ID starts with `28`, so it really is a DS18B20. First reading: 20.9 °C in my room.

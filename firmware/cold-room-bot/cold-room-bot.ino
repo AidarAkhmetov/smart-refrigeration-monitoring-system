@@ -40,13 +40,13 @@ static const float    HYSTERESIS_C     = 1.0f;     // back to normal only 1 degC
 static const uint32_t ALERT_DELAY_MS   = 30000;    // must last this long before an alert
 static const uint32_t REPEAT_ALARM_MS  = 15000;    // remind this often until acknowledged
 
-// ---- DS18B20 probe, TEMPORARY bench wiring of 2026-11-26 -------------------
-// red next to GPIO25 (VDD from a GPIO output), yellow next to GPIO26 (data,
-// internal ~45 kOhm pull-up), black next to GPIO27 (GND from a GPIO output).
-// Final wiring: 3V3, GND and the external 4.7 kOhm pull-up (datasheet);
-// then set PROBE_GPIO_POWER to false and PROBE_DATA_PIN to the real pin.
-// arduino/wire-check finds where the three wires actually sit.
-static const bool     PROBE_GPIO_POWER = true;
+// ---- DS18B20 probe wiring (since 2026-12-07) ------------------------------
+// red to 3V3, black to GND, yellow (data) to GPIO26, external 4.7 kOhm
+// pull-up between data and 3V3, as in the DS18B20 datasheet.
+// PROBE_GPIO_POWER = true is only for the old temporary wiring of 2026-11-26
+// (probe powered from GPIO25/GPIO27, data on the weak internal pull-up),
+// which gave many -127 reads. Keep it false.
+static const bool     PROBE_GPIO_POWER = false;
 static const uint8_t  PROBE_DATA_PIN   = 26;
 static const uint8_t  PROBE_VDD_PIN    = 25;
 static const uint8_t  PROBE_GND_PIN    = 27;
