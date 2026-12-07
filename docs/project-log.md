@@ -10,6 +10,9 @@ Short notes on what I did and what I learned, newest at the top. The full detail
 - Only one hole is free next to each pin, so I used the "+" rail for 3V3 and a jumper from GPIO26 to a free row above the board. I only had two jumpers, so the black wire went straight next to GND and its jumper was used for GPIO26.
 - Found out the long power rails on my breadboard are cut in the middle. Two wires in the "+" rail only connect if they are in the same half.
 - Result: the probe reads about 17.4 °C in my room with no failed reads, and also in hot water. Before, about half of the reads in hot water failed.
+- Bot version 0.3: `/history` (min, max and hourly averages of the last 24 h), two Wi-Fi networks so the same board works at home and in the shop, a watchdog that restarts the board if it hangs, and the reason for every restart in the "switched on" message.
+- Prepared an optional "board went silent" alarm through a free ping service. The board pings it every minute, and the service writes to Telegram when the pings stop. Not switched on yet.
+- Wrote two small tools for the accuracy test: one records what the board prints, one computes mean, spread and the offset from 0 °C in ice water.
 
 ---
 

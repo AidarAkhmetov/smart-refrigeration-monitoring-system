@@ -5,30 +5,61 @@
 //     probe stops answering, and a message when things are back to normal
 //   - repeats the alarm every 15 s until it is silenced with the inline
 //     button or /ok; a new alarm state re-arms the reminders
-//   - says hello after every power-up, so a reboot is visible in the chat
+//   - says hello after every power-up (with the reason), so a reboot is
+//     visible in the chat
+//   - /history: min, max and hourly averages of the last 24 h (kept in RAM,
+//     so they survive Wi-Fi loss but not a reboot)
+//   - knows up to two Wi-Fi networks (home and shop) and takes whichever
+//     is there
+//   - task watchdog: if the program hangs, the board restarts itself
+//   - optional heartbeat ping (HEARTBEAT_URL, e.g. healthchecks.io): the
+//     service sends the "board is gone" message when the pings stop
 //   - optionally still posts schema v1 messages to the laptop receiver
-// Known limit: the board cannot report its own power or internet loss.
+// Known limit: without HEARTBEAT_URL nobody notices when the board loses
+// power or internet, because the board cannot report its own death.
 //
 // Settings live in secrets.h (local only, never in Git): Wi-Fi, bot token,
 // allowed chat id. See secrets.example.h.
 // Libraries: OneWire, DallasTemperature, ArduinoJson (v7). Serial: 115200.
 
 #include <WiFi.h>
+#include <WiFiMulti.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <esp_mac.h>
+#include <esp_task_wdt.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <ArduinoJson.h>
 #include "secrets.h"
 #include "telegram_ca.h"
+#include "heartbeat_ca.h"
 
-static const char*    FW_VERSION       = "cold-room-bot-0.2";
+// Optional settings: older secrets.h files without them still compile.
+#ifndef WIFI_SSID_2
+#define WIFI_SSID_2     ""
+#define WIFI_PASSWORD_2 ""
+#endif
+#ifndef HEARTBEAT_URL
+#define HEARTBEAT_URL   ""
+#endif
+
+static const char*    FW_VERSION       = "cold-room-bot-0.3";
 static const uint32_t MEASURE_EVERY_MS = 10000;
 static const uint32_t POLL_EVERY_MS    = 3000;   // how often to ask Telegram for new commands
 static const uint32_t RETRY_SEND_MS    = 15000;  // retry an unsent alert this often
 static const uint32_t WIFI_RETRY_MS    = 15000;
 static const uint16_t HTTP_TIMEOUT_MS  = 6000;
+static const uint32_t WIFI_CONNECT_MS  = 8000;   // one blocking connect attempt
+static const uint32_t HEARTBEAT_EVERY_MS = 60000;
+// Longest normal blocking time: Wi-Fi connect (8 s) + up to four HTTPS calls
+// with 6 s connect + 6 s read each. 120 s leaves a wide margin.
+static const uint32_t WATCHDOG_MS      = 120000;
+
+// ---- History (RAM only) ---------------------------------------------------
+static const uint32_t HIST_SLOT_MS     = 5UL * 60UL * 1000UL;  // one slot = 5 min
+static const uint16_t HIST_SLOTS       = 288;                  // 288 x 5 min = 24 h
+static const uint8_t  HIST_HOURS_SHOWN = 12;
 
 // ---- Alert limits: BENCH values for testing on the desk -------------------
 // Hold the probe in your hand to pass the upper limit. The room values
@@ -91,6 +122,105 @@ static bool helloSent = false;
 
 static char deviceId[24];
 static uint32_t lastPollMs = 0, lastWifiTryMs = 0, lastReceiverMs = 0, seq = 0;
+static uint32_t lastHeartbeatMs = 0;
+static WiFiMulti wifiMulti;
+static WiFiClientSecure hbTls;
+static const char* resetReasonText = "";
+
+// One history slot: min / max / mean of all good readings in 5 minutes,
+// in tenths of a degree. EMPTY_SLOT = no good reading in that slot.
+struct Slot { int16_t mn, mx, avg; };
+static const int16_t EMPTY_SLOT = INT16_MIN;
+static Slot hist[HIST_SLOTS];
+static uint16_t histNext = 0;      // where the next closed slot goes
+static uint16_t histCount = 0;     // closed slots so far (max HIST_SLOTS)
+static uint32_t slotStartMs = 0;
+static float accSum = 0, accMin = 0, accMax = 0;
+static uint16_t accN = 0;
+
+// ---------------- history ----------------
+
+static String temperaturesText();
+
+static int16_t toTenths(float c) { return (int16_t)lroundf(c * 10.0f); }
+
+static void addSample(float c) {
+  if (accN == 0) { accMin = c; accMax = c; accSum = 0; }
+  accSum += c;
+  if (c < accMin) accMin = c;
+  if (c > accMax) accMax = c;
+  accN++;
+}
+
+// Close every 5-minute slot that has ended. A slot without good readings is
+// stored as empty, so gaps (probe lost, board busy) stay visible.
+static void closeHistorySlots() {
+  while (millis() - slotStartMs >= HIST_SLOT_MS) {
+    Slot s = {EMPTY_SLOT, EMPTY_SLOT, EMPTY_SLOT};
+    if (accN) s = {toTenths(accMin), toTenths(accMax), toTenths(accSum / accN)};
+    hist[histNext] = s;
+    histNext = (histNext + 1) % HIST_SLOTS;
+    if (histCount < HIST_SLOTS) histCount++;
+    accN = 0;
+    slotStartMs += HIST_SLOT_MS;
+  }
+}
+
+// back = 0 is the newest closed slot.
+static const Slot& slotAgo(uint16_t back) {
+  return hist[(histNext + HIST_SLOTS - 1 - back) % HIST_SLOTS];
+}
+
+static String tenthsText(int32_t t) {
+  return String(t / 10.0f, 1);
+}
+
+static String historyText() {
+  uint32_t minutes = (uint32_t)histCount * (HIST_SLOT_MS / 60000UL);
+  if (histCount == 0) {
+    return "📈 История пока пустая: первая точка появится через " +
+           String((HIST_SLOT_MS - (millis() - slotStartMs)) / 60000UL + 1) +
+           " мин.\nСейчас: " + temperaturesText();
+  }
+  int32_t mn = INT32_MAX, mx = INT32_MIN;
+  uint16_t empty = 0;
+  for (uint16_t i = 0; i < histCount; i++) {
+    const Slot& s = slotAgo(i);
+    if (s.avg == EMPTY_SLOT) { empty++; continue; }
+    if (s.mn < mn) mn = s.mn;
+    if (s.mx > mx) mx = s.mx;
+  }
+  String out = "📈 История за " + String(minutes / 60) + " ч " + String(minutes % 60) + " мин";
+  if (histCount < HIST_SLOTS) out += " (с момента включения платы)";
+  out += "\n";
+  if (mn == INT32_MAX) {
+    out += "Нет ни одного нормального показания.\n";
+  } else {
+    out += "Мин " + tenthsText(mn) + " °C, макс " + tenthsText(mx) + " °C\n";
+  }
+  if (empty) out += "Без данных: " + String(empty * (HIST_SLOT_MS / 60000UL)) + " мин\n";
+
+  const uint16_t perHour = 3600000UL / HIST_SLOT_MS;
+  out += "\nПо часам (среднее, мин…макс):";
+  for (uint8_t h = 0; h < HIST_HOURS_SHOWN; h++) {
+    uint16_t first = h * perHour;
+    if (first >= histCount) break;
+    int32_t sum = 0, hmn = INT32_MAX, hmx = INT32_MIN;
+    uint16_t n = 0;
+    for (uint16_t i = first; i < first + perHour && i < histCount; i++) {
+      const Slot& s = slotAgo(i);
+      if (s.avg == EMPTY_SLOT) continue;
+      sum += s.avg; n++;
+      if (s.mn < hmn) hmn = s.mn;
+      if (s.mx > hmx) hmx = s.mx;
+    }
+    out += "\n" + String(h) + "–" + String(h + 1) + " ч назад: ";
+    if (n == 0) out += "нет данных";
+    else out += tenthsText(lroundf((float)sum / n)) + " (" + tenthsText(hmn) + "…" + tenthsText(hmx) + ")";
+  }
+  out += "\n\nСейчас: " + temperaturesText();
+  return out;
+}
 
 // ---------------- probe ----------------
 
@@ -156,7 +286,7 @@ static void finishConversion() {
     if (t == DEVICE_DISCONNECTED_C) { p.status = "disconnected"; failed++; }
     else if (t == POWER_ON_VALUE_C) p.status = "suspect_85";
     else if (t < MIN_VALID_C || t > MAX_VALID_C) p.status = "out_of_range";
-    else p.status = "ok";
+    else { p.status = "ok"; addSample(t); }
     Serial.printf("probe %s: %.2f C (%s)\n", p.id, t, p.status);
   }
   haveReading = true;
@@ -212,7 +342,7 @@ static String statusText() {
   String s = "🌡 " + temperaturesText();
   s += "\nПределы (тест на столе): " + String(ALERT_LOW_C, 0) + "…" + String(ALERT_HIGH_C, 0) + " °C";
   if (alarmActive()) s += acknowledged ? "\nТревога: идёт, отключена (🔕), вернуть: /on" : "\nТревога: ИДЁТ";
-  s += "\nWi-Fi: " + String(WiFi.RSSI()) + " dBm";
+  s += "\nWi-Fi: " + WiFi.SSID() + ", " + String(WiFi.RSSI()) + " dBm";
   s += "\nРаботает без перезагрузки: " + uptimeText();
   return s;
 }
@@ -322,6 +452,8 @@ static void handleCommand(int64_t chatId, const char* text) {
   cmd.trim();
   if (cmd == "/status" || cmd == "/start") {
     tgSend(chatId, statusText(), alarmActive() && !acknowledged);
+  } else if (cmd == "/history") {
+    tgSend(chatId, historyText());
   } else if (cmd == "/ok") {
     tgSend(chatId, acknowledge());
   } else if (cmd == "/on") {
@@ -338,6 +470,7 @@ static void handleCommand(int64_t chatId, const char* text) {
                    "\nпрошивка: " + FW_VERSION);
   } else {
     tgSend(chatId, "Команды:\n/status — температура сейчас\n"
+                   "/history — мин, макс и по часам за последние 24 ч\n"
                    "/ok — отключить текущую тревогу\n"
                    "/on — снова включить напоминания о текущей тревоге\n/id — данные платы\n"
                    "Тревога приходит сама и повторяется каждые " +
@@ -438,6 +571,59 @@ static void postToReceiver() {
   http.end();
 }
 
+// ---------------- optional heartbeat ----------------
+
+// A GET to HEARTBEAT_URL every minute means "I am alive". The service on the
+// other side (e.g. healthchecks.io) sends the "board is gone" message itself
+// when the pings stop. Only pinged while the probe gives good readings, so a
+// lost probe also shows up there, not only in this bot.
+static void heartbeat() {
+  if (strlen(HEARTBEAT_URL) == 0) return;
+  bool anyOk = false;
+  for (uint8_t i = 0; i < probeCount; i++)
+    if (strcmp(probes[i].status, "ok") == 0) anyOk = true;
+  if (!anyOk) return;
+  HTTPClient http;
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  if (!http.begin(hbTls, HEARTBEAT_URL)) return;
+  int code = http.GET();
+  // Never print the URL: its secret part identifies the check.
+  if (code != 200) Serial.printf("heartbeat -> HTTP %d\n", code);
+  http.end();
+}
+
+static const char* describeReset(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:  return "включили питание";
+    case ESP_RST_SW:       return "перезапуск программой";
+    case ESP_RST_PANIC:    return "сбой программы";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:      return "программа зависла, сработал сторожевой таймер";
+    case ESP_RST_BROWNOUT: return "просело питание";
+    case ESP_RST_EXT:      return "нажата кнопка EN";
+    default:               return "другая причина";
+  }
+}
+
+static void startWatchdog() {
+  esp_task_wdt_config_t cfg = {};
+  cfg.timeout_ms = WATCHDOG_MS;
+  cfg.idle_core_mask = 0;      // watch only the loop task, not the idle tasks
+  cfg.trigger_panic = true;    // restart the board when it fires
+  if (esp_task_wdt_reconfigure(&cfg) != ESP_OK) esp_task_wdt_init(&cfg);
+  esp_task_wdt_add(NULL);
+}
+
+static bool connectWifi() {
+  Serial.println("Wi-Fi: connecting...");
+  bool ok = wifiMulti.run(WIFI_CONNECT_MS) == WL_CONNECTED;
+  if (ok) Serial.printf("Wi-Fi: %s, %d dBm\n", WiFi.SSID().c_str(), WiFi.RSSI());
+  else Serial.println("Wi-Fi: no known network");
+  return ok;
+}
+
 // ---------------- main ----------------
 
 static void updateAlarm() {
@@ -461,6 +647,10 @@ void setup() {
   Serial.begin(115200);
   delay(500);
   Serial.printf("\n=== %s ===\n", FW_VERSION);
+  resetReasonText = describeReset(esp_reset_reason());
+  Serial.printf("reset reason: %d\n", (int)esp_reset_reason());
+  startWatchdog();
+  slotStartMs = millis();
   uint8_t mac[6] = {0};
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   snprintf(deviceId, sizeof(deviceId), "esp32-%02x%02x%02x%02x%02x%02x",
@@ -473,14 +663,29 @@ void setup() {
   scanProbes();
   startConversion();
   tls.setCACert(TELEGRAM_CA);
+  hbTls.setCACert(HEARTBEAT_CA);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  wifiMulti.addAP(WIFI_SSID, WIFI_PASSWORD);
+  if (strlen(WIFI_SSID_2)) wifiMulti.addAP(WIFI_SSID_2, WIFI_PASSWORD_2);
+  connectWifi();
   lastWifiTryMs = millis();
 }
 
+// Serial monitor shortcuts for bench checks: "s" = status, "h" = history.
+static void serialCommands() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == 's') Serial.printf("--- status ---\n%s\n", statusText().c_str());
+    if (c == 'h') Serial.printf("--- history ---\n%s\n", historyText().c_str());
+  }
+}
+
 void loop() {
+  esp_task_wdt_reset();
   uint32_t now = millis();
+  closeHistorySlots();
+  serialCommands();
 
   if (conversionPending && now - conversionStartMs >= CONVERSION_MS) {
     finishConversion();
@@ -492,10 +697,8 @@ void loop() {
 
   if (WiFi.status() != WL_CONNECTED) {
     if (now - lastWifiTryMs >= WIFI_RETRY_MS) {
-      Serial.println("Wi-Fi not connected, retrying...");
-      WiFi.disconnect();
-      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-      lastWifiTryMs = now;
+      connectWifi();
+      lastWifiTryMs = millis();
     }
     return;
   }
@@ -503,7 +706,7 @@ void loop() {
 
   if (!helloSent && haveReading && ALLOWED_CHAT_ID != 0) {
     helloSent = true;
-    notify("🟢 Плата включилась.\n" + statusText());
+    notify(String("🟢 Плата включилась (") + resetReasonText + ").\n" + statusText());
   }
   if (now - lastPollMs >= POLL_EVERY_MS) {
     lastPollMs = now;
@@ -514,5 +717,9 @@ void loop() {
   if (now - lastReceiverMs >= MEASURE_EVERY_MS) {
     lastReceiverMs = now;
     postToReceiver();
+  }
+  if (now - lastHeartbeatMs >= HEARTBEAT_EVERY_MS) {
+    lastHeartbeatMs = now;
+    heartbeat();
   }
 }
