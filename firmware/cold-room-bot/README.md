@@ -23,11 +23,20 @@ A new alarm (or "back to normal" followed by a new problem) always starts the re
 
 The limits in the code are for the desk test: **10 to 28 °C**. I test them with my hand and warm water. The cold room limits are not decided. First I need the setpoint and the defrost settings from the ETC-974, otherwise every defrost would raise an alarm.
 
-## Wiring (temporary)
+## Wiring
 
-Right now the probe hangs on three neighbouring pins: red at GPIO25, yellow (data) at GPIO26, black at GPIO27. The board powers the probe from two pins (the DS18B20 needs at most 1.5 mA) and the data line only has the ESP32's own weak pull-up, about 45 kOhm.
+Since December 7 the probe is wired as in the DS18B20 datasheet:
 
-This works on the desk, but not well. With the probe in hot water about half of the reads failed the check and came back as `-127` ("probe not answering"). The code now reads each result up to 3 times, which hides single errors, but the real fix is the wiring from the datasheet: 3V3, GND and a 4.7 kOhm pull-up. Then `PROBE_GPIO_POWER` goes to `false`.
+| Probe wire | Goes to |
+|---|---|
+| Red (power) | 3V3 |
+| Black (ground) | GND |
+| Yellow (data) | GPIO26 |
+| 4.7 kOhm resistor | between the data line and 3V3 |
+
+On the breadboard only one hole is free next to each pin, so 3V3 goes to the "+" rail with a jumper, and GPIO26 goes with a jumper to a free row above the board, where the yellow wire and the resistor sit. Note that the long breadboard's power rails are split in the middle: everything on the "+" rail has to be in the same half.
+
+Before that, from November 26, the probe hung on three neighbouring pins (red at GPIO25, yellow at GPIO26, black at GPIO27). The board powered it from two pins, and the data line only had the ESP32's own weak pull-up, about 45 kOhm. With the probe in hot water about half of the reads came back as `-127` ("probe not answering"). With the proper wiring I saw no failed reads in my test, also in hot water. `PROBE_GPIO_POWER` in the code is now `false`; `true` is only for that old wiring.
 
 ## Setup
 

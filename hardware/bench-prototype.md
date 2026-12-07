@@ -55,7 +55,7 @@ One problem I noticed: the board is wide. On one 830-point breadboard it covers 
 
 1. ✅ Install the Arduino IDE and the ESP32 board support.
 2. ✅ Check the board without sensors: [board-check](../firmware/board-check/README.md). It starts, takes programs, and finds our Wi-Fi at -49 dBm.
-3. Connect one DS18B20 to the ESP32 on the breadboard (3 wires and the 4.7 kOhm resistor): [wiring](bench-wiring.svg).
+3. ✅ Connect one DS18B20 to the ESP32 on the breadboard (3 wires and the 4.7 kOhm resistor): [wiring](bench-wiring.svg). Done on December 7. In the end I used GPIO26 for data instead of GPIO4, because GPIO26 is on the same side of the board as 3V3 and GND. See [cold-room-bot](../firmware/cold-room-bot/README.md#wiring).
 4. Upload [bench-test](../firmware/bench-test/README.md), which prints the temperature every 5 seconds. Without a probe it already runs and correctly reports `found 0 sensor(s) on GPIO4`.
 5. Test both probes: room temperature, ice water, home freezer. Write down the difference from the reference thermometer.
 

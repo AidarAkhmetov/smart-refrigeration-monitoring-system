@@ -18,11 +18,11 @@ It was my fault. I want to make sure it doesn't happen again, and that my parent
 - **Telegram bot.** It runs on the board itself, no computer needed. I can ask it `/status`. If the temperature stays too high or too low for 30 seconds, it sends an alarm and repeats it every 15 seconds until I press "silence". Tested with warm and hot water.
 - **Status page.** A small Python program on my laptop stores everything the board sends and shows the latest temperature and whether the board is online (picture above).
 
-Not done yet: nothing is installed in the cold room. The probe is on temporary wiring on a breadboard, and the alarm limits are still test values.
+Not done yet: nothing is installed in the cold room. The probe is wired properly now (3V3, GND and a 4.7 kOhm pull-up), but still on a breadboard on my desk, and the alarm limits are still test values.
 
 ## Next steps
 
-1. Wire the probe properly (with the 4.7 kOhm resistor) and check its accuracy in ice water and in a freezer.
+1. Check the probe's accuracy in ice water and in a freezer.
 2. Read the settings of the cold room's controller, so I can pick alarm limits that don't go off during every defrost.
 3. Put the board in the shop's office and test it in the cold room for 2-3 weeks.
 
