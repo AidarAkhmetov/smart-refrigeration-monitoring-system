@@ -15,7 +15,7 @@ It was my fault. I want to make sure it doesn't happen again, and that my parent
 ![The status page on my laptop](docs/images/status-page.png)
 
 - **Temperature probe.** A DS18B20 probe is connected to the ESP32 on my desk and reads the temperature every 10 seconds.
-- **Telegram bot.** It runs on the board itself, no computer needed. I can ask it `/status`. If the temperature stays too high or too low for 30 seconds, it sends an alarm and repeats it every 15 seconds until I press "silence". Tested with warm and hot water.
+- **Telegram bot.** It runs on the board itself, no computer needed. I can ask it `/status`, or `/history` for the lowest, highest and hourly temperatures of the last 24 hours. If the temperature stays too high or too low for 30 seconds, it sends an alarm and repeats it every 15 seconds until I press "silence". Tested with warm and hot water.
 - **Status page.** A small Python program on my laptop stores everything the board sends and shows the latest temperature and whether the board is online (picture above).
 
 Not done yet: nothing is installed in the cold room. The probe is wired properly now (3V3, GND and a 4.7 kOhm pull-up), but still on a breadboard on my desk, and the alarm limits are still test values.
