@@ -4,6 +4,15 @@ Short notes on what I did and what I learned, newest at the top. The full detail
 
 ---
 
+## December 23, 2026
+
+- Tested bot 0.3 on my desk. `/status` and `/history` answer.
+- Pulled the probe's data wire out for a minute: the bot sent the "probe problem" warning, and "back to normal" after I plugged it back in.
+- Switched the router off for 3 minutes: the board got back online by itself, without a restart.
+- Stage 5 (firmware) is done. Next: the ice water test, to see how accurate the probe is.
+
+---
+
 ## December 7, 2026
 
 - Wired the probe properly: red to 3V3, black to GND, yellow to GPIO26, and the 4.7 kOhm resistor between data and 3V3. The resistor bands are yellow-violet-black-brown-brown, which is 4.7 kOhm.
