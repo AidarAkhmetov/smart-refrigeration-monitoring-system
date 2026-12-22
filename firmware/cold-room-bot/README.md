@@ -63,7 +63,7 @@ The board checks Telegram's certificate. [`telegram_ca.h`](telegram_ca.h) has th
 
 ## Optional: status page
 
-If `RECEIVER_URL` is set, the board also sends the same schema v1 message as the [heartbeat](../heartbeat/README.md) to the [server](../../server/README.md) on my laptop every 10 s, so the page shows the temperature too.
+If `RECEIVER_URL` is set, the board also sends a JSON message ([format](../../server/receiver/schema.py)) to the [server](../../server/README.md) on my laptop every 10 s, so the page shows the temperature too.
 
 ## "The board went silent" alarm (optional)
 

@@ -1,4 +1,4 @@
-# Receiver (server, first version)
+# Server
 
 A small Python program that runs on my laptop. ESP32 boards send it their messages over Wi-Fi. It checks every message, saves it in a database and shows a status page with every board and whether it is online.
 

@@ -11,6 +11,7 @@ Short notes on what I did and what I learned, newest at the top. The full detail
 - Switched the router off for 3 minutes: the board got back online by itself, without a restart.
 - Stage 5 (firmware) is done. Next: the ice water test, to see how accurate the probe is.
 - Added a chart of the last 24 hours to the server's status page. I checked it with the data I recorded on November 26: the hot water test is easy to see, and the times without data show up as gaps.
+- Tidied up the repository: shorter README, no more duplicate pages, and removed the two early test programs (`bench-test`, `heartbeat`) that the bot replaced. They are still in the Git history.
 
 ---
 

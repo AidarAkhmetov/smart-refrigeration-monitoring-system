@@ -16,7 +16,7 @@
   <circle cx="240" cy="310" r="6" fill="#2c3e50"/>
   <text x="228" y="315" text-anchor="end" fill="#222">GND</text>
   <circle cx="240" cy="250" r="6" fill="#d4a017"/>
-  <text x="228" y="255" text-anchor="end" fill="#222">GPIO4</text>
+  <text x="228" y="255" text-anchor="end" fill="#222">GPIO26</text>
 
   <!-- wires -->
   <line x1="246" y1="190" x2="640" y2="190" stroke="#c0392b" stroke-width="4"/>
@@ -42,7 +42,7 @@
   <text x="560" y="242" fill="#a07a00" font-size="13">DQ</text>
 
   <!-- notes -->
-  <text x="30" y="420" fill="#222" font-size="14">Check before power-up: probe wire colours are not confirmed by the seller. Check the label or seller's info first.</text>
-  <text x="30" y="442" fill="#222" font-size="14">Use 3V3, not 5V: the ESP32 pins work at 3.3 V. Pin names on the board may read 4, D4 or IO4.</text>
-  <text x="30" y="464" fill="#555" font-size="13">Sources: DS18B20 datasheet (Dallas, rev 050400): 3.0-5.5 V, 4.7 kOhm pull-up. ESP32 datasheet v5.3: GPIO4 is not a strapping pin.</text>
+  <text x="30" y="420" fill="#222" font-size="14">Wire colours of my probe: red = VDD, black = GND, yellow = data (DQ). Other probes can be different, check first.</text>
+  <text x="30" y="442" fill="#222" font-size="14">Use 3V3, not 5V: the ESP32 pins work at 3.3 V.</text>
+  <text x="30" y="464" fill="#555" font-size="13">Sources: DS18B20 datasheet (Dallas, rev 050400): 3.0-5.5 V, 4.7 kOhm pull-up. ESP32 datasheet v5.3: GPIO26 is not a strapping pin.</text>
 </svg>

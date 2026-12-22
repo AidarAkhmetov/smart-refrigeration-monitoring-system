@@ -1,51 +1,42 @@
 # Testing plan
 
-How I plan to check each part of the system before trusting it with the real cold room. No tests have been done yet. Results will go into a separate document when I have them.
+What I check before trusting the system with the real cold room.
 
-## 1. Sensor accuracy (bench)
+## 1. Probe accuracy (desk) ⬜
 
-- Put all temperature sensors together with a reference thermometer in ice water (0 °C) and record the difference.
-- Repeat in a home freezer (around -18 °C), because this is the range that matters.
-- Record the offset of each sensor and decide if a correction is needed.
+- Ice water (0 °C), then a home freezer (around -18 °C) next to a reference thermometer. How I do it: [tools](../tools/README.md).
+- Write down the offset of each probe and decide if it needs a correction.
 
-Pass: every sensor within the accuracy from requirement R-04 after correction.
+Pass: within the accuracy from requirement R-04 after correction.
 
-## 2. Sensor faults (bench)
+## 2. Probe faults (desk) 🔄
 
-- Unplug a sensor while the device is running.
-- Short the data line.
-- Send obviously wrong values from a test script.
+- ✅ Unplug the probe while the device is running (December 2026: warning came, back to normal after plugging it in).
+- ⬜ Short the data line.
 
-Pass: the device marks the reading as `bad`, keeps reading the other sensors and doesn't restart in a loop.
+Pass: the bot reports the fault and the board doesn't restart in a loop.
 
-## 3. Network and power (bench)
+## 3. Network and power (desk) 🔄
 
-- Turn off Wi-Fi for 10 minutes, then 1 hour. Check that all readings arrive afterwards with correct times.
-- Unplug the device. Check that the "device offline" alert reaches the phone and measure how long it takes.
-- Restart the device many times in a row. Check that it comes back on its own.
+- ✅ Router off for 3 minutes (December 2026: the board came back online by itself, without a restart).
+- ⬜ Router off for an hour.
+- ⬜ Unplug the device and measure how long the "device offline" alarm takes. This needs the alarm to be switched on first.
 
-Pass: no data lost during Wi-Fi outages within the buffer size; offline alert within the time agreed in the requirements.
+Pass: the board always comes back on its own, and the offline alarm arrives within the time from the requirements.
 
-## 4. Server (automated tests)
+## 4. Server (automated) 🔄
 
-- Valid reading is stored.
-- Reading without time, unit or sensor ID is rejected.
-- Duplicate reading (same `sequence`) is stored only once.
-- Old or impossible values are flagged.
-- No data from a device for longer than the limit creates an alert.
+- ✅ Good messages are stored; broken ones and impossible values are rejected; a silent board is shown as offline.
+- ⬜ A repeated message is stored only once.
 
-These will run automatically every time I change the server code.
+## 5. Alarms ✅ on the desk, ⬜ in the cold room
 
-## 5. Alerts end to end
+- ✅ Warm and hot water: the alarms came and repeated until silenced (November 26).
+- ⬜ The same with the real limits for the cold room.
 
-- Simulate a temperature rise above the limit and measure the time until the phone gets the notification.
-- Check that the alert doesn't repeat every minute, but does repeat if nobody reacts.
+## 6. Test in the cold room ⬜
 
-## 6. Pilot in the real cold room
+- Run next to the existing controller for 2-3 weeks and compare with its display.
+- Count false alarms during defrost and fix them.
 
-- Run the system next to the existing controller for several weeks.
-- Compare my readings with the controller display a few times a day.
-- Count false alarms during defrost and adjust the defrost detection.
-- Keep notes about everything that went wrong.
-
-Pass: no missed real problem and almost no false alarms over the pilot period.
+Pass: no real problem missed and almost no false alarms.
