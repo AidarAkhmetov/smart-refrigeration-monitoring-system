@@ -31,9 +31,11 @@ Settings, all optional (environment variables):
 |---|---|
 | `POST /api/v1/messages` | A board sends one message. Answers 201 when stored, 400 for broken JSON, 422 for a message that fails the checks, 413 if it is larger than 4 KB |
 | `GET /api/v1/devices` | Every board seen so far as JSON: online or not, last message, signal, number of messages and restarts, and the latest reading of each of its probes |
-| `GET /` | The same as a page in the browser, with the latest temperature of every probe. If the board is offline the last temperature turns grey, so an old number does not look like a live one |
+| `GET /` | The same as a page in the browser, with the latest temperature of every probe. If the board is offline the last temperature turns grey, so an old number does not look like a live one. Below the table is a chart of the last 24 hours |
 
 Message format and checks: [`receiver/schema.py`](receiver/schema.py). Every time is stored in UTC. The page shows local time with the time zone written next to it.
+
+The chart has one line per probe. Each point is the average of 5 minutes, so a very short spike looks lower than it was. If there were no good readings for a while, the line breaks there instead of being drawn across the gap. It is a plain SVG made by Python ([`receiver/chart.py`](receiver/chart.py)), without JavaScript.
 
 A temperature reading is only accepted as `ok` if it is inside the DS18B20 range from the datasheet (-55 to +125 °C). A probe that doesn't answer is sent as `disconnected` with no value, so a missing number is never stored as a real temperature.
 
@@ -45,7 +47,7 @@ python -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-38 tests: valid and broken messages, values outside the sensor range, restart counting, the offline limit, and the HTTP answers. All pass.
+55 tests: valid and broken messages, values outside the sensor range, restart counting, the offline limit, the 24-hour history and chart, and the HTTP answers. All pass.
 
 ## First run (November 23, 2026)
 

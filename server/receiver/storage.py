@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .schema import Message
@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS messages (
     source_ip   TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_device ON messages(device_id, id);
+CREATE INDEX IF NOT EXISTS idx_messages_received ON messages(received_at);
 
 CREATE TABLE IF NOT EXISTS readings (
     message_id INTEGER NOT NULL REFERENCES messages(id),
@@ -123,6 +124,34 @@ class Storage:
             )
             for row in rows
         ]
+
+    def history(
+        self, since: datetime, until: datetime, slot: timedelta
+    ) -> dict[tuple[str, str], list[tuple[datetime, float]]]:
+        """Mean of the good readings per time slot, for every (node, sensor) pair.
+
+        A slot without a good reading is left out, so gaps stay visible.
+        """
+        slot_s = int(slot.total_seconds())
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT m.device_id, r.sensor_id, AVG(r.value) AS mean,"
+                " CAST(strftime('%s', m.received_at) AS INTEGER) / :slot AS slot_no"
+                " FROM readings r JOIN messages m ON m.id = r.message_id"
+                " WHERE r.status = 'ok' AND m.received_at BETWEEN :since AND :until"
+                " GROUP BY m.device_id, r.sensor_id, slot_no"
+                " ORDER BY m.device_id, r.sensor_id, slot_no",
+                {
+                    "slot": slot_s,
+                    "since": since.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                    "until": until.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                },
+            ).fetchall()
+        result: dict[tuple[str, str], list[tuple[datetime, float]]] = {}
+        for row in rows:
+            start = datetime.fromtimestamp(row["slot_no"] * slot_s, timezone.utc)
+            result.setdefault((row["device_id"], row["sensor_id"]), []).append((start, row["mean"]))
+        return result
 
     def devices(self) -> list[DeviceStatus]:
         """Latest state of every node, with message and restart counts."""

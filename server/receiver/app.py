@@ -4,7 +4,8 @@ Endpoints:
     POST /api/v1/messages  - an ESP32 node sends one message (JSON, schema v1)
     GET  /api/v1/devices   - status of every node seen so far, with the latest
                              reading of each of its probes (JSON)
-    GET  /                 - simple status page with temperatures, refreshes every 10 s
+    GET  /                 - status page with temperatures and a 24 h chart,
+                             refreshes every 10 s
 
 Configuration (environment variables):
     RECEIVER_HOST   address to listen on (default 0.0.0.0, the whole local network)
@@ -22,16 +23,19 @@ import json
 import logging
 import os
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from .chart import history_svg
 from .schema import ValidationError, parse_message
 from .storage import DeviceStatus, LatestReading, Storage
 
 log = logging.getLogger("receiver")
 
 MAX_BODY_BYTES = 4096
+CHART_PERIOD = timedelta(hours=24)
+CHART_SLOT = timedelta(minutes=5)
 
 
 def reading_to_dict(r: LatestReading, now: datetime) -> dict[str, Any]:
@@ -91,7 +95,21 @@ def render_temperatures(d: dict[str, Any]) -> str:
     return "<br>".join(lines)
 
 
-def render_page(devices: list[dict[str, Any]], now: datetime, stale_after_s: int) -> str:
+def render_chart(storage: Storage, now: datetime) -> str:
+    since = now - CHART_PERIOD
+    history = storage.history(since, now, CHART_SLOT)
+    # one line per probe; the node is only named when there is more than one
+    several_nodes = len({device_id for device_id, _ in history}) > 1
+    series = {
+        f"probe …{sensor[-4:]}" + (f" ({device[-4:]})" if several_nodes else ""): points
+        for (device, sensor), points in history.items()
+    }
+    return history_svg(series, since.astimezone(), now.astimezone(), CHART_SLOT)
+
+
+def render_page(
+    devices: list[dict[str, Any]], now: datetime, stale_after_s: int, chart: str = ""
+) -> str:
     local_now = now.astimezone()
     tz_label = local_now.strftime("UTC%z")
     rows = []
@@ -124,7 +142,9 @@ table{{border-collapse:collapse}}td,th{{border:1px solid #ccc;padding:6px 10px;t
 A node is OFFLINE after {stale_after_s} s without a message.</p>
 <table><tr><th>Node</th><th>State</th><th>Temperature</th><th>Last message</th><th>Wi-Fi</th>
 <th>Uptime</th><th>Messages</th><th>Restarts</th><th>Firmware</th></tr>
-{body}</table></body></html>"""
+{body}</table>
+<h2>Last 24 hours</h2>
+{chart}</body></html>"""
 
 
 def make_handler(storage: Storage, stale_after_s: int) -> type[BaseHTTPRequestHandler]:
@@ -188,9 +208,8 @@ def make_handler(storage: Storage, stale_after_s: int) -> type[BaseHTTPRequestHa
                     200, {"now_utc": now.isoformat(timespec="seconds"), "devices": devices}
                 )
             elif self.path == "/":
-                self._send(
-                    200, render_page(devices, now, stale_after_s).encode("utf-8"), "text/html; charset=utf-8"
-                )
+                page = render_page(devices, now, stale_after_s, render_chart(storage, now))
+                self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             else:
                 self._send_json(404, {"error": "not found"})
 
