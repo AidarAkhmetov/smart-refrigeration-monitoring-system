@@ -1,6 +1,10 @@
 # Cold room monitor for our family fish shop
 
-I'm building a small device that watches the temperature in our shop's cold room and messages my phone when something goes wrong. It is an ESP32 board with a temperature probe, a Telegram bot, and a small program on my laptop that keeps the history.
+An ESP32 with a temperature probe that watches our shop's cold room and writes to my phone on Telegram when something goes wrong.
+
+![Status page with the temperature chart](docs/images/status-page.png)
+
+*The status page on my laptop, with the data I recorded on November 26. The peak is the probe in hot water.*
 
 ## Why
 
@@ -10,43 +14,51 @@ In November 2026 my parents were away for a week and I had to check the cold roo
 
 It was my fault. I want to make sure it doesn't happen again, and that my parents don't have to spend their weekends driving to look at a thermometer.
 
-## What works right now
+## How it works
 
-![The status page on my laptop](docs/images/status-page.png)
+```mermaid
+flowchart LR
+    P[DS18B20 probe] --> E[ESP32]
+    E -->|HTTPS| T[Telegram bot] --> F[Phone]
+    E -->|Wi-Fi| S[Python server on my laptop] --> W[Status page with chart]
+```
 
-- **Temperature probe.** A DS18B20 probe is connected to the ESP32 on my desk and reads the temperature every 10 seconds.
-- **Telegram bot.** It runs on the board itself, no computer needed. I can ask it `/status`, or `/history` for the lowest, highest and hourly temperatures of the last 24 hours. If the temperature stays too high or too low for 30 seconds, it sends an alarm and repeats it every 15 seconds until I press "silence". Tested with warm and hot water.
-- **Status page.** A small Python program on my laptop stores everything the board sends and shows the latest temperature and whether the board is online (picture above).
+- **Alarms.** If it stays too warm or too cold for 30 seconds, or the probe stops answering, the bot writes to me and repeats it every 15 seconds until I press "silence".
+- **Questions.** `/status` gives the temperature now, `/history` the last 24 hours.
+- **No computer needed.** The bot runs on the board itself. The server is only for keeping the data and drawing the chart.
+- **It looks after itself.** The board reconnects when Wi-Fi comes back, finds the probe again after it was unplugged, and restarts if it hangs.
 
-Not done yet: nothing is installed in the cold room. The probe is wired properly now (3V3, GND and a 4.7 kOhm pull-up), but still on a breadboard on my desk, and the alarm limits are still test values.
+## Where it stands
 
-## Next steps
+| | |
+|---|---|
+| ✅ | Cold room surveyed, firmware works and is tested on my desk |
+| 🔄 | Probe accuracy test, settings of the cold room's controller, Wi-Fi inside the room |
+| ⬜ | 2-3 weeks of testing in the cold room, then the final installation |
 
-1. Check the probe's accuracy in ice water and in a freezer.
-2. Read the settings of the cold room's controller, so I can pick alarm limits that don't go off during every defrost.
-3. Put the board in the shop's office and test it in the cold room for 2-3 weeks.
-
-All stages and what "done" means for each: [roadmap](docs/roadmap.md). What I did each day: [project log](docs/project-log.md).
+Nothing is installed in the cold room yet, and the alarm limits are still test values. All stages: [roadmap](docs/roadmap.md).
 
 ## The cold room
 
-One freezer room of 106 m2, kept at -18 to -20 °C, with one condensing unit, one evaporator and an Elitech ETC-974 controller. I read every nameplate myself: [site survey](docs/site-survey.md), [photos](docs/evidence/README.md).
+![The condensing unit behind the shop](docs/evidence/outdoor-unit.jpg)
 
-## Safety
+One freezer room of 106 m², kept at -18 to -20 °C, with one condensing unit, one evaporator and an Elitech ETC-974 controller. Every nameplate is in the [site survey](docs/site-survey.md).
 
-The device only watches. It is never connected to the refrigeration unit's wiring or to mains voltage, and it can't change how the cold room works. If my device breaks, the cold room keeps working as before.
+My device only watches. It is never connected to the refrigeration unit's wiring or to mains voltage, so if it breaks, the cold room keeps working as before.
 
-## What's in this repository
+## What's where
 
-| Folder | What it is |
+| | |
 |---|---|
-| [`firmware/cold-room-bot`](firmware/cold-room-bot/README.md) | **The main program for the ESP32**: reads the probe and runs the Telegram bot |
-| [`server`](server/README.md) | The program on my laptop that stores the data and shows the status page, with its tests |
-| [`hardware`](hardware/bench-prototype.md) | Parts list and wiring for the desk build |
-| [`docs`](docs/) | My notes: the cold room, the plan, my decisions and why, the project log |
-| `firmware/board-check`, `heartbeat`, `bench-test` | Small test programs I wrote on the way (board check, first Wi-Fi messages, first probe test) |
-
-If you only read one thing, read the [project log](docs/project-log.md).
+| [firmware/cold-room-bot](firmware/cold-room-bot/README.md) | The program on the ESP32 |
+| [server](server/README.md) | The Python server and its tests |
+| [hardware](hardware/bench-prototype.md) | Parts list and wiring |
+| [tools](tools/README.md) | Scripts for the probe accuracy test |
+| [docs/project-log.md](docs/project-log.md) | What I did each day. **Start here** |
+| [docs/decisions.md](docs/decisions.md) | Bigger choices and why I made them |
+| [docs/requirements.md](docs/requirements.md) | What the system has to do |
+| [docs/architecture.md](docs/architecture.md) | How the parts fit together, ideas for later |
+| [docs/testing-plan.md](docs/testing-plan.md) | What gets tested before it goes into the cold room |
 
 ## Author
 
